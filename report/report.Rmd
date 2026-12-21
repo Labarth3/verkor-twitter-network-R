@@ -1,0 +1,183 @@
+---
+title: "Who amplified Verkor? A Twitter network analysis (2020-2022)"
+subtitle: "Mapping how a French battery start-up's gigafactory project spread on Twitter"
+author: "Rayan Belharat"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    theme: flatly
+    code_folding: hide
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+source("R/00_packages.R")
+
+tweets      <- read_csv("data/tweets.csv", show_col_types = FALSE)
+edges       <- read_csv("data/edges.csv", show_col_types = FALSE)
+centrality  <- read_csv("data/summary_centrality.csv", show_col_types = FALSE)
+communities <- read_csv("data/summary_communities.csv", show_col_types = FALSE)
+engagement  <- read_csv("data/summary_engagement_by_phase.csv", show_col_types = FALSE)
+
+n_rt <- sum(tweets$type == "retweet")
+```
+
+## 1. Context and question
+
+**Verkor** is a French start-up, founded in Grenoble in 2020, that builds
+low-carbon batteries for electric vehicles. On **2 February 2022** it announced
+its first gigafactory in Dunkirk, with the support of the French President.
+
+This project looks at how that story travelled on Twitter.
+The question comes from communication theory: the **two-step (or multi-step) flow
+model** says that information rarely goes straight from a source to the public.
+It passes through **relays** (media, politicians, opinion leaders) who
+pick it up and pass it on.
+
+So, concretely:
+
+1. **When** did people talk about Verkor, and what triggered the peaks?
+2. **Who** were the relays that amplified the message: the company itself,
+   the media, or politicians?
+3. **What** did people talk about in each phase?
+
+## 2. Data
+
+* `r format(nrow(tweets), big.mark = ",")` French-language tweets mentioning Verkor,
+  from `r min(tweets$date)` to `r max(tweets$date)`, collected via the Twitter API v2
+  during my Master's coursework in International Strategy and Competitive Intelligence
+  (Paris 1 Panthéon-Sorbonne).
+* `r format(n_distinct(tweets$author), big.mark = ",")` different accounts posted them.
+  `r percent(n_rt / nrow(tweets))` of the tweets are retweets.
+
+**Privacy.** The raw tweets are not published. Private accounts are replaced by
+random pseudonyms (`user_0001`, ...); only organisations and elected officials,
+who speak publicly in their official role, are shown by name. Tweet texts are only
+used as aggregated word counts. See `R/01_build_dataset.R` for the exact rules.
+
+## 3. When did people talk about Verkor?
+
+![](../figures/01_tweets_per_week.png)
+
+The conversation is **event-driven**. Outside a few announcements, almost nobody
+tweets about Verkor. The busiest day by far is 2 February 2022, the day of the
+Dunkirk announcement.
+
+![](../figures/02_tweet_types_by_phase.png)
+
+During the announcement, the vast majority of tweets are **retweets**: people
+are not writing about Verkor, they are passing on someone else's message.
+That is the first sign of a "relay" dynamic.
+
+```{r engagement}
+knitr::kable(engagement, col.names = c("Phase", "Own tweets", "Median likes",
+                                       "Mean likes", "With a link"),
+             caption = "Original tweets, replies and quotes (retweets excluded)")
+```
+
+The mean is much higher than the median during the announcement: a handful of
+tweets got many likes while most got none. Attention is very concentrated.
+
+## 4. Who amplified the message?
+
+Every retweet, reply or mention is a link between two accounts. Put together,
+these links form a **network** (in French, a *twittographie*).
+
+```{r network-size}
+tibble(
+  Measure = c("Accounts", "Links between accounts", "Communities found"),
+  Value   = c(nrow(centrality), nrow(distinct(edges, from, to)), nrow(communities))
+) |> knitr::kable()
+```
+
+### The most amplified accounts
+
+![](../figures/03_most_amplified_accounts.png)
+
+```{r top-centrality}
+centrality |>
+  head(10) |>
+  mutate(pagerank = round(pagerank, 3), betweenness = round(betweenness)) |>
+  knitr::kable(col.names = c("Account", "Type", "Times amplified", "Times amplifying",
+                             "PageRank", "Betweenness"),
+               caption = "Top 10 accounts by PageRank")
+```
+
+How to read this table:
+
+* **Times amplified**: how often others retweeted, mentioned or answered the account.
+* **PageRank**: the algorithm Google used to rank web pages. An account is
+  important if important accounts point to it.
+* **Betweenness**: how often the account is on the shortest path between two
+  others. A high value means it is a **bridge** between groups that would
+  otherwise not be connected.
+
+The most amplified account is not Verkor but **the President of the Republic**.
+Verkor's own account comes second, followed by the Minister for Industry and
+the President of the Hauts-de-France region. In other words, the political
+endorsement carried the story further than the company did.
+
+### Who gets amplified, phase by phase
+
+![](../figures/04_amplified_category_by_phase.png)
+
+* **Before Dunkirk**, attention is spread between the company, the business
+  media and many smaller accounts: a classic start-up news cycle.
+* **During the announcement**, elected officials capture most of the attention.
+  This is the multi-step flow in action: the message goes from Verkor to the
+  political leaders, then from them to the public.
+* **After**, the company and the media take back their place.
+
+### Communities
+
+The Louvain algorithm groups accounts that interact more with each other than
+with the rest of the network.
+
+```{r communities}
+communities |>
+  head(8) |>
+  knitr::kable(col.names = c("Community", "Accounts", "Most amplified accounts"))
+```
+
+![](../figures/05_network_map.png)
+
+The map shows distinct "audiences": a political cluster around the President and
+the Minister for Industry, a regional cluster around Hauts-de-France, an
+economic cluster around Verkor and its partners (Renault, Schneider Electric,
+EIT InnoEnergy, Bpifrance), and a business-media cluster around *Les Echos*.
+
+## 5. What did people talk about?
+
+![](../figures/06_top_hashtags.png)
+
+![](../figures/07_words_by_phase.png)
+
+TF-IDF picks the words that are specific to each phase:
+
+* **Before Dunkirk**: fundraising (*lève*), partnerships (Capgemini, and Aura Aero
+  for electric planes: *avion*, *aero*), and **sovereignty** (*souveraineté*):
+  the industrial-policy framing.
+* **During the announcement**: Macron, the factory opening, and its location.
+* **After**: the public consultation (*concertation préalable*) on the Dunkirk
+  site, raw materials (*métaux*) and new funding (*boucle*, as in "Verkor closes
+  the financing of its innovation centre").
+
+## 6. Conclusion
+
+* The Verkor conversation on Twitter is **driven by a few events**, not by
+  constant activity.
+* At its peak, it is **driven by politicians rather than by the company**: the
+  President, the Minister for Industry and the regional president act as the
+  main relays, as predicted by the multi-step flow model.
+* The network is split into **separate audiences** (political, regional,
+  economic, media) linked by a few bridge accounts.
+
+**Limits.** The collection only covers French tweets that mention "Verkor";
+follower counts were not collected, so "influence" here means *amplification
+inside this conversation*, not overall reach. Twitter's API is no longer free,
+so the collection cannot easily be extended.
+
+**Possible next steps:** sentiment analysis with a French lexicon, and comparing
+with another gigafactory project (e.g. ACC or Envision AESC) to see if the same
+pattern appears.
